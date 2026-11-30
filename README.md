@@ -5,6 +5,7 @@ Brings MaterialX shading into Blender until native support arrives.
 ![Blender 5.3+](https://img.shields.io/badge/Blender-5.3%2B-orange)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
+<img width="2545" height="1341" alt="Screenshot 2026-11-25 161859" src="https://github.com/user-attachments/assets/a8d09d5d-6d1b-4632-917e-195e5d7ad2c4" />
 
 ## Features
 
