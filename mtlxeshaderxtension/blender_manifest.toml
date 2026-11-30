@@ -1,0 +1,33 @@
+schema_version = "1.0.0"
+
+id = "mtlxshader"
+version = "0.5.0"
+name = "MaterialX Shader Nodes"
+tagline = "MaterialX as OSL nodes, USD + MaterialX export and import"
+maintainer = "Vulesto3D"
+type = "add-on"
+
+website = "https://github.com/Vulesto3D/MaterialX-for-blender"
+tags = ["Import-Export", "Material", "Node"]
+
+blender_version_min = "5.3.0"
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+copyright = [
+  "2026 Vulesto3D",
+  "2017-2026 Contributors to the MaterialX Project",
+  "2009-2017 Sony Pictures Imageworks Inc., et al.",
+]
+
+[permissions]
+files = "Import and export USD, MaterialX, and texture files on disk"
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "*.pyc",
+  "/.git/",
+  "/.github/",
+  "/*.zip",
+]
