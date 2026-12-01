@@ -184,7 +184,7 @@ def _store_slots(node, nd_name):
 
 
 def _clamp_script_sockets(node):
-    """Fallback clamping on unlinked legacy ShaderNodeScript sockets."""
+    """Fallback clamping on unlinked sockets of a bare ShaderNodeScript."""
     raw = node.get("mtlx_ranges")
     if not raw:
         return
@@ -214,7 +214,7 @@ def _clamp_script_sockets(node):
 
 
 def _sync_enum_labels(scene, depsgraph=None):
-    """After any depsgraph update: sync enum dropdown labels and enforce legacy socket ranges."""
+    """After any depsgraph update: sync enum dropdown labels and enforce socket ranges."""
     for tree in _osl_trees():
         for node in tree.nodes:
             if node.bl_idname not in ("MTLX_OSL_Node", "ShaderNodeScript") or "mtlx_node_def" not in node:

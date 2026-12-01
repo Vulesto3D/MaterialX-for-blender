@@ -1,4 +1,4 @@
-"""legacy/userconvert"""
+"""nonosl/userconvert"""
 import bpy
 import os
 import sys
@@ -87,7 +87,7 @@ def _mtlx_user_convert_poll():
         settings = bpy.context.scene.usdbake
     except (AttributeError, RuntimeError):
         return None  # add-on unloaded: stop the timer
-    if settings.convert_mode != "USER_HELP" or node_mode() != "LEGACY":
+    if settings.convert_mode != "USER_HELP" or node_mode() != "NO_OSL":
         return 0.5
     for material in bpy.data.materials:
         if material.use_nodes and material.node_tree is not None:

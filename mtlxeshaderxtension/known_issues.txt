@@ -1,5 +1,4 @@
 - If ColorRamp (or other procedural/OSL nodes) does not match the expected look in the viewport or on export, add a Blender Texture Coordinate (UV) or UV Map node and connect its UV output to the node.
 - OpenPBR and Standard Surface subsurface (Full BSSRDF) causes Blender to crash when Cycles OSL runs on GPU; it works on CPU. Keep OSL Subsurface set to Off when rendering on GPU.
-- Houdini mtlx nodes can work in osl mode but not always
 - OSL image nodes with <UDIM> in the path: if changing the path does not update the texture in the viewport, press Apply Variant (regenerate in place) on the node. Paths without <UDIM> update immediately.
 - When importing USD scenes, light or mesh scales can mismatch. To fix this, set import Light Intensity Scale to 1, select all objects, and multiply their scale by 100 (0.01 to 1).

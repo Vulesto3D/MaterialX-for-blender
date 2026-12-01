@@ -1,4 +1,4 @@
-"""legacy/nodedefs"""
+"""nonosl/nodedefs"""
 import bpy
 import os
 import sys

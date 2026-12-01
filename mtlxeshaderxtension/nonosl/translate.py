@@ -1,4 +1,4 @@
-"""legacy/translate"""
+"""nonosl/translate"""
 import bpy
 import os
 import sys
@@ -54,97 +54,6 @@ def _mtlx_transmission_remap(inputs, category, enabled=True):
     }
     remapped["base_color"] = color
     return remapped
-
-
-def _mtlx_update_translated_values(material, previous_values, current_values, category):
-    changed = [
-        name for name in set(previous_values) | set(current_values)
-        if previous_values.get(name) != current_values.get(name)
-    ]
-    if not changed:
-        return False
-    if _mtlx_transmission_fix_enabled():
-        active_now = _mtlx_transmission_remap(
-            current_values, category) is not current_values
-        active_before = _mtlx_transmission_remap(
-            previous_values, category) is not previous_values
-        if (active_now or active_before) and (
-                active_now != active_before
-                or set(changed) & {"base_color", "base", "base_weight",
-                                   "transmission_color"}):
-            return False  # needs a full re-apply, not a direct value poke
-    socket_map = PRINCIPLED_SOCKET_MAP.get(category, {})
-    translated_node = next(
-        (node for node in material.node_tree.nodes
-         if node.get("materialx_translated_group")),
-        None)
-    if translated_node is None or translated_node.node_tree is None:
-        return False
-    group_tree = translated_node.node_tree
-    principled = next(
-        (node for node in group_tree.nodes
-         if node.bl_idname == "ShaderNodeBsdfPrincipled"),
-        None)
-    if principled is None:
-        return False
-    if (not translated_node.get("materialx_bake_result")
-            and principled.label == "Principled Bake Target"):
-        return False
-
-    updates = []
-    for input_name in changed:
-        data = current_values.get(input_name)
-        if data is None or input_name not in previous_values:
-            return False
-        if input_name in ("base", "base_weight"):
-            weight_node = next(
-                (node for node in group_tree.nodes
-                 if node.get("materialx_baked_node")
-                 and node.label == "MaterialX base weight"),
-                None)
-            weight_socket = (
-                weight_node.inputs.get("Color2") if weight_node else None)
-            if weight_socket is None or weight_socket.is_linked:
-                return False
-            try:
-                value = float(str(data["value"]).replace(",", " ").split()[0])
-            except (IndexError, KeyError, TypeError, ValueError):
-                return False
-            updates.append((
-                weight_socket, (value, value, value, 1.0)))
-            continue
-
-        socket_names = socket_map.get(input_name)
-        if not socket_names:
-            return False
-        target = next(
-            (principled.inputs.get(name) for name in socket_names
-             if principled.inputs.get(name) is not None),
-            None)
-        if target is None:
-            return False
-        if target.is_linked and input_name == "base_color":
-            weight_node = next(
-                (link.from_node for link in target.links
-                 if link.from_node.get("materialx_baked_node")
-                 and link.from_node.label.lower() == "materialx base weight"),
-                None)
-            color_socket = (
-                weight_node.inputs.get("Color1") if weight_node else None)
-            if color_socket is None or color_socket.is_linked:
-                return False
-            target = color_socket
-        if target.is_linked:
-            return False
-        try:
-            value = _manifest_value(data["value"], data["type"], target)
-        except (KeyError, TypeError, ValueError):
-            return False
-        updates.append((target, value))
-
-    for socket, value in updates:
-        socket.default_value = value
-    return True
 
 
 def _mtlx_translated_group(material, parent_nodes):

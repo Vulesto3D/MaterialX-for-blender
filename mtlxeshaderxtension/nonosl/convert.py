@@ -1,4 +1,4 @@
-"""legacy/convert"""
+"""nonosl/convert"""
 import bpy
 import os
 import sys

@@ -41,7 +41,7 @@ def insert_convert_nodes(context, tree):
             src_type = info[1] if info is not None else ""
         else:
             try:
-                from ..legacy.serialize import _mtlx_output_type
+                from ..nonosl.serialize import _mtlx_output_type
                 src_type = _mtlx_output_type(src)
             except RuntimeError:
                 continue

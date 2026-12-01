@@ -18,7 +18,7 @@ class _QuietOp:
 
 
 def _inner_script(node):
-    """Return the internal ShaderNodeScript inside an MTLX_OSL_Node, or the node itself if legacy."""
+    """Return the internal ShaderNodeScript inside an MTLX_OSL_Node, or the node itself if it is a bare ShaderNodeScript."""
     if node is None:
         return None
     if getattr(node, "bl_idname", "") == "ShaderNodeScript":
@@ -765,7 +765,7 @@ def _build_custom_group_interface(context, node, P, script_node, compiled, prese
 
 
 def _apply_script(context, node, nd_name, log, op, preserve_values=False):
-    """Generate OSL for one nodedef, compile into the node (MTLX_OSL_Node or legacy ShaderNodeScript)."""
+    """Generate OSL for one nodedef, compile into the node (MTLX_OSL_Node or a bare ShaderNodeScript)."""
     if preserve_values:
         saved_ident, saved_name, saved_mtlx, saved_script = _snapshot_inputs(node)
         saved_links = _snapshot_links(node) if node.bl_idname == "MTLX_OSL_Node" else None

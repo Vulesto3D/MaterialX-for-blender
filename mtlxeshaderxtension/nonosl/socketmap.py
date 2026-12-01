@@ -1,4 +1,4 @@
-"""legacy/socketmap"""
+"""nonosl/socketmap"""
 import bpy
 import os
 import sys

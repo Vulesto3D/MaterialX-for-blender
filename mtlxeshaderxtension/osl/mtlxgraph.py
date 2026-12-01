@@ -1,6 +1,6 @@
 """OSL way, export side: OSL Script nodes presented as MaterialX nodes.
 
-The MaterialX serializer (legacy/graph_request.py) reads a node graph through a
+The MaterialX serializer (nonosl/graph_request.py) reads a node graph through a
 small interface: node.get("materialx_*"), node.inputs / outputs, socket.mtlx_type,
 socket.links ... The wrappers below provide it for ShaderNodeScript nodes made by
 the OSL way, so export, bake and USD writing share one request format.
@@ -345,7 +345,7 @@ def _has_active_link(socket):
 
 
 def _find_surface_definition(category):
-    from ..legacy.socketmap import PRINCIPLED_SOCKET_MAP
+    from ..nonosl.socketmap import PRINCIPLED_SOCKET_MAP
     prefix = (
         "ND_open_pbr_surface_surfaceshader"
         if category == "open_pbr_surface"
@@ -455,7 +455,7 @@ class PrincipledSurfaceNode:
     bl_idname = "MTLX_PRINCIPLED_SURFACE"
 
     def __init__(self, real, target=None):
-        from ..legacy.socketmap import PRINCIPLED_SOCKET_MAP
+        from ..nonosl.socketmap import PRINCIPLED_SOCKET_MAP
         self.real = real
         self.name = real.name
         self.id_data = real.id_data
@@ -605,7 +605,7 @@ class PrincipledDisplacementNode:
 
 
 # ---------------------------------------------------------------------------
-# roots (Material Output -> Script shader / Principled BSDF), same contract as legacy/roots.py
+# roots (Material Output -> Script shader / Principled BSDF), same contract as nonosl/roots.py
 # ---------------------------------------------------------------------------
 
 def _type_of(node):

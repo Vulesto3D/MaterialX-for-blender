@@ -1,4 +1,4 @@
-"""legacy/bake_worker"""
+"""nonosl/bake_worker"""
 import bpy
 import os
 import sys

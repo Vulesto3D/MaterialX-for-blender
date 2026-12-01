@@ -1,4 +1,4 @@
-"""legacy/operators"""
+"""nonosl/operators"""
 import bpy
 import os
 import sys
@@ -15,12 +15,11 @@ import uuid
 from ..common.library import _mtlx_library_setting, current_library_setting
 from ..common.paths import _mtlx_temp_dir, _mtlx_viewport_resolution, find_python, last_line
 from ..common.request import _mtlx_geomprop_uv_to_texcoord, _mtlx_split_attribute_inputs
-from ..common.state import _MTLX_AUTO_UPDATE_QUEUE, _MTLX_GRAPH_FINGERPRINTS, _MTLX_GRAPH_STATES, _MTLX_NODE_ITEMS
+from ..common.state import _MTLX_NODE_ITEMS
 from ..common.uv import _mtlx_request_uv_name, _mtlx_resolve_uv_name, _mtlx_wanted_uv_name
 from .bake_worker import GRAPH_BAKE_WORKER_SRC
 from .convert import _mtlx_can_convert, _mtlx_compatible_node_items, _mtlx_node_class_id
 from .graph_request import _mtlx_graph_request
-from .graph_state import _mtlx_material_graph_state
 from .nodedefs import _mtlx_reload_node_defs
 from .roots import _mtlx_find_active_material, _mtlx_scene_materials, _mtlx_selected_displacement_root, _mtlx_selected_surface_root
 from .socketmap import PRINCIPLED_SOCKET_MAP
@@ -200,12 +199,6 @@ class MTLX_OT_create_material(bpy.types.Operator):
                 obj.data.materials[obj.active_material_index] = material
             else:
                 obj.data.materials.append(material)
-        graph_state = _mtlx_material_graph_state(
-            material, context.scene.usdbake,
-            frame_value=context.scene.frame_current)
-        _MTLX_GRAPH_STATES[material.as_pointer()] = graph_state
-        _MTLX_GRAPH_FINGERPRINTS[material.as_pointer()] = (
-            graph_state["fingerprint"])
         context.scene.usdbake.status = "Created MaterialX material: " + material.name
         return {'FINISHED'}
 
@@ -222,7 +215,6 @@ class MTLX_OT_bake_graph(bpy.types.Operator):
         default=False,
     )
     material_name: bpy.props.StringProperty(options={'HIDDEN'})
-    auto_update: bpy.props.BoolProperty(options={'HIDDEN'}, default=False)
 
     _timer = None
     _proc = None
@@ -266,8 +258,6 @@ class MTLX_OT_bake_graph(bpy.types.Operator):
 
     def invoke(self, context, event):
         settings = context.scene.usdbake
-        if self.auto_update and not settings.auto_update_materialx:
-            return {'CANCELLED'}
         output_dir = _mtlx_temp_dir(settings)
 
         materials = []
@@ -325,14 +315,6 @@ class MTLX_OT_bake_graph(bpy.types.Operator):
             safe_tag = "%s_%03d" % (safe_material, job_index)
             try:
                 displacement_root = _mtlx_selected_displacement_root(material)
-                graph_state = _mtlx_material_graph_state(
-                    material, settings,
-                    frame_value=context.scene.frame_current)
-                graph_fingerprint = graph_state["fingerprint"]
-                _MTLX_GRAPH_STATES[material.as_pointer()] = graph_state
-                _MTLX_GRAPH_FINGERPRINTS[material.as_pointer()] = (
-                    graph_fingerprint)
-                _MTLX_AUTO_UPDATE_QUEUE.pop(material.as_pointer(), None)
                 request = _mtlx_graph_request(
                     root, output_dir, _mtlx_viewport_resolution(settings), _mtlx_library_setting(settings),
                     material.name,
@@ -357,7 +339,6 @@ class MTLX_OT_bake_graph(bpy.types.Operator):
                 return {'CANCELLED'}
             self._jobs.append({
                 "material_name": material.name,
-                "graph_fingerprint": graph_fingerprint,
                 "request": request,
                 "request_path": os.path.join(output_dir, safe_tag + "_request.json"),
                 "result_path": os.path.join(output_dir, safe_tag + "_result.json"),

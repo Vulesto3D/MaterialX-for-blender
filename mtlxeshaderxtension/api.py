@@ -1,6 +1,11 @@
-"""What export/ and importer/ call (they were written against the old __main__.py).
+"""The add-on's internal API: the one namespace export/ and importer/ call into.
 
-Mode aware: with the new (OSL) way, roots come from Material Output + OSL Script
+export/export_usd.py and importer/import_usd.py never import the node-system
+code (osl/, nonosl/) themselves. common/extensions.py hands them this module on
+register() and they reach everything through it (graph request, bake worker
+source, library setting, UV helpers, material roots).
+
+Mode aware: with Live OSL, roots come from Material Output + OSL Script
 nodes; with No OSL from the MaterialX Output node. The graph request itself
 is shared (OSL nodes are presented to it through osl/mtlxgraph.py).
 """
@@ -14,14 +19,14 @@ from .common.request import (
 from .common.uv import (
     _mtlx_create_missing_uv, _mtlx_ensure_uv_layer,
     _mtlx_request_uv_name, _mtlx_resolve_uv_name)
-from .legacy import roots as _legacy_roots
-from .legacy.bake_worker import GRAPH_BAKE_WORKER_SRC
-from .legacy.convert import _mtlx_node_class_id
-from .legacy.graph_request import _mtlx_graph_request
-from .legacy.nodedefs import _mtlx_register_node_defs
-from .legacy.nodes import _mtlx_set_socket_value
-from .legacy.operators import _mtlx_find_node_def, _mtlx_new_material_scaffold
-from .legacy.roots import _mtlx_find_active_material
+from .nonosl import roots as _nonosl_roots
+from .nonosl.bake_worker import GRAPH_BAKE_WORKER_SRC
+from .nonosl.convert import _mtlx_node_class_id
+from .nonosl.graph_request import _mtlx_graph_request
+from .nonosl.nodedefs import _mtlx_register_node_defs
+from .nonosl.nodes import _mtlx_set_socket_value
+from .nonosl.operators import _mtlx_find_node_def, _mtlx_new_material_scaffold
+from .nonosl.roots import _mtlx_find_active_material
 from .osl import mtlxgraph as _osl_graph
 
 __all__ = [
@@ -46,7 +51,7 @@ def __getattr__(name):
 def _mtlx_surface_roots(material):
     if is_osl():
         return _osl_graph.surface_roots(material)
-    roots = _legacy_roots._mtlx_surface_roots(material)
+    roots = _nonosl_roots._mtlx_surface_roots(material)
     if roots:
         return roots
     return _osl_graph.principled_surface_roots(material)
@@ -55,7 +60,7 @@ def _mtlx_surface_roots(material):
 def _mtlx_selected_surface_root(material):
     if is_osl():
         return _osl_graph.selected_surface_root(material)
-    root = _legacy_roots._mtlx_selected_surface_root(material)
+    root = _nonosl_roots._mtlx_selected_surface_root(material)
     if root is not None:
         return root
     return _osl_graph.selected_principled_root(material)
@@ -64,7 +69,7 @@ def _mtlx_selected_surface_root(material):
 def _mtlx_selected_displacement_root(material):
     if is_osl():
         return _osl_graph.selected_displacement_root(material)
-    root = _legacy_roots._mtlx_selected_displacement_root(material)
+    root = _nonosl_roots._mtlx_selected_displacement_root(material)
     if root is not None:
         return root
     return _osl_graph.selected_principled_displacement_root(material)

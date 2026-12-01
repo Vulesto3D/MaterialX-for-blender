@@ -22,7 +22,7 @@ import sys
 import bpy
 from ..common.mode import is_osl
 
-_M = None  # namespace of the main add-on (functions/globals of __main__.py)
+_M = None  # the add-on API module (api.py), bound in register()
 
 
 def _main():
@@ -44,8 +44,8 @@ try:
     with open(sys.argv[1], "r", encoding="utf-8") as f:
         job = json.load(f)
 
-    # legacy UsdPreview ids -> MaterialX NodeDef names
-    LEGACY = {
+    # UsdPreview shader ids -> MaterialX NodeDef names
+    USD_PREVIEW_IDS = {
         "UsdPreviewSurface": "ND_UsdPreviewSurface_surfaceshader",
         "UsdUVTexture": "ND_UsdUVTexture",
         "UsdTransform2d": "ND_UsdTransform2d",
@@ -157,7 +157,7 @@ try:
                     return key
                 shader = UsdShade.Shader(shader_prim)
                 shader_id = shader.GetShaderId() or ""
-                node = {"node_def": LEGACY.get(shader_id, shader_id), "inputs": {}}
+                node = {"node_def": USD_PREVIEW_IDS.get(shader_id, shader_id), "inputs": {}}
                 nodes[key] = node
                 for shader_input in shader.GetInputs():
                     name = shader_input.GetBaseName()

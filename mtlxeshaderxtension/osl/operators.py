@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 import bpy
 from ..common.nodewidth import _mtlx_apply_new_node_width
-from ..legacy.roots import _mtlx_find_active_material
+from ..nonosl.roots import _mtlx_find_active_material
 from .families import _is_family, family_variants, node_items
 from .mtlxlib import write_log
 from .nodes import _apply_script, _rewrite_osl_nodes, gpu_safe_for

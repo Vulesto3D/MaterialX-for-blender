@@ -1,4 +1,4 @@
-"""legacy/serialize"""
+"""nonosl/serialize"""
 import bpy
 import os
 import sys
@@ -164,7 +164,7 @@ def _mtlx_output_type(socket):
             return "float"
     if node.bl_idname == "ShaderNodeValToRGB":
         if socket.name == "Color":
-            return "color3" if state._MTLX_USE_HOUDINI_RAMP else "color4"
+            return "color4"
         if socket.name == "Alpha":
             return "float"
     if node.bl_idname == "ShaderNodeMix":
@@ -658,65 +658,43 @@ def _mtlx_serialize_node(node):
                     "ColorRamp baking supports at most 10 color stops")
             positions = _ramp_stop_positions(elements)
 
-            if state._MTLX_USE_HOUDINI_RAMP:
-                # Houdini path: huniformramp (Houdini-only, not portable)
-                inputs = [
-                    {"name": "num", "type": "float", "value": str(len(elements))}
-                ]
-                for index, element in enumerate(elements):
-                    color = ", ".join(repr(float(value)) for value in element.color[:3])
-                    inputs.append({
-                        "name": "value%d" % index,
-                        "type": "color3",
-                        "value": color,
-                    })
-                return {
-                    "id": node.name,
-                    "name": node.name,
-                    "node_def": "ND_huniformramp_color3",
-                    "category": "huniformramp",
-                    "type": "color3",
-                    "inputs": inputs,
-                    "outputs": [{"name": "out", "type": "color3"}],
-                }
-            else:
-                # Standard MaterialX ND_ramp (procedural2d node='ramp') - portable, Unreal Engine compatible
-                interp_val = (
-                    "2" if color_ramp.interpolation == "CONSTANT"
-                    else ("1" if color_ramp.interpolation in ("EASE", "B_SPLINE", "CARDINAL")
-                          else "0"))
-                inputs = [
-                    {"name": "type", "type": "integer", "value": "0"},
-                    {"name": "interpolation", "type": "integer", "value": interp_val},
-                    {"name": "num_intervals", "type": "integer", "value": str(max(2, len(elements)))},
-                ]
-                for index in range(10):
-                    pos = positions[index] if index < len(positions) else positions[-1]
-                    elem = elements[index] if index < len(elements) else elements[-1]
-                    c = elem.color
-                    col_str = "%s, %s, %s, %s" % (
-                        repr(float(c[0])), repr(float(c[1])),
-                        repr(float(c[2])), repr(float(c[3]))
-                    )
-                    inputs.append({
-                        "name": "interval%d" % (index + 1),
-                        "type": "float",
-                        "value": repr(pos),
-                    })
-                    inputs.append({
-                        "name": "color%d" % (index + 1),
-                        "type": "color4",
-                        "value": col_str,
-                    })
-                return {
-                    "id": node.name,
-                    "name": node.name,
-                    "node_def": "ND_ramp",
-                    "category": "ramp",
+            # ND_ramp (procedural2d node='ramp'): portable MaterialX, Unreal Engine compatible
+            interp_val = (
+                "2" if color_ramp.interpolation == "CONSTANT"
+                else ("1" if color_ramp.interpolation in ("EASE", "B_SPLINE", "CARDINAL")
+                      else "0"))
+            inputs = [
+                {"name": "type", "type": "integer", "value": "0"},
+                {"name": "interpolation", "type": "integer", "value": interp_val},
+                {"name": "num_intervals", "type": "integer", "value": str(max(2, len(elements)))},
+            ]
+            for index in range(10):
+                pos = positions[index] if index < len(positions) else positions[-1]
+                elem = elements[index] if index < len(elements) else elements[-1]
+                c = elem.color
+                col_str = "%s, %s, %s, %s" % (
+                    repr(float(c[0])), repr(float(c[1])),
+                    repr(float(c[2])), repr(float(c[3]))
+                )
+                inputs.append({
+                    "name": "interval%d" % (index + 1),
+                    "type": "float",
+                    "value": repr(pos),
+                })
+                inputs.append({
+                    "name": "color%d" % (index + 1),
                     "type": "color4",
-                    "inputs": inputs,
-                    "outputs": [{"name": "out", "type": "color4"}],
-                }
+                    "value": col_str,
+                })
+            return {
+                "id": node.name,
+                "name": node.name,
+                "node_def": "ND_ramp",
+                "category": "ramp",
+                "type": "color4",
+                "inputs": inputs,
+                "outputs": [{"name": "out", "type": "color4"}],
+            }
 
         if node.bl_idname == "ShaderNodeTexCoord":
             linked_outputs = sorted(_linked_output_names(node))
@@ -839,7 +817,7 @@ def _mtlx_canonical_node_def(name):
 
 def _mtlx_prune_unused_outputs(nodes, *roots):
     """Multi-output nodes declare only the outputs something connects to
-    (like Houdini's files: a flake3d with just 'rand'). Unused extra outputs,
+    (a flake3d with just 'rand'). Unused extra outputs,
     e.g. flake3d's integer 'id', are dropped; if none is used all stay."""
     used = {}
     for owner in list(nodes) + [root for root in roots if root]:

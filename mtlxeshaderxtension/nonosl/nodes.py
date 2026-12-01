@@ -1,4 +1,4 @@
-"""legacy/nodes"""
+"""nonosl/nodes"""
 import bpy
 import os
 import sys

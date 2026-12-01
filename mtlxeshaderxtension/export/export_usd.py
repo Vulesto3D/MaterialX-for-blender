@@ -26,7 +26,7 @@ import xml.etree.ElementTree as ET
 
 import bpy
 
-_M = None  # namespace of the main add-on (functions/globals of __main__.py)
+_M = None  # the add-on API module (api.py), bound in register()
 
 
 def _main():
@@ -1106,12 +1106,13 @@ class MTLXEXPORT_PT_defaults_view3d(bpy.types.Panel):
         _draw_export_defaults(self.layout, context)
 
 
+# A child panel must be registered after its parent (bl_parent_id).
 _CLASSES = (
     MTLXEXPORT_OT_apply_prefs,
-    MTLXEXPORT_PT_defaults_view3d,
     MTLXExportProps,
     MTLXEXPORT_OT_usd,
     MTLXEXPORT_PT_view3d,
+    MTLXEXPORT_PT_defaults_view3d,
 )
 
 

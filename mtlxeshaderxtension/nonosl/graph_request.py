@@ -1,4 +1,4 @@
-"""legacy/graph_request"""
+"""nonosl/graph_request"""
 import bpy
 import os
 import sys
@@ -29,12 +29,9 @@ def _mtlx_graph_request(
         root_node, output_dir, resolution, library_paths, material_name="",
         displacement_root=None, frame_value=1.0, keep_frame_node=False,
         allow_multi_uv=False):
-    # Sync the flag from the current scene settings so the toggle is always current.
+    # Sync the convert mode from the current scene settings so the toggle is always current.
     try:
         import bpy as _bpy
-        state._MTLX_USE_HOUDINI_RAMP = bool(
-            getattr(getattr(_bpy.context.scene, "usdbake", None),
-                    "use_houdini_ramp", False))
         state._MTLX_CONVERT_MODE = str(
             getattr(getattr(_bpy.context.scene, "usdbake", None),
                     "convert_mode", "API"))
@@ -277,97 +274,29 @@ def _mtlx_graph_request(
         source_id = connection["node"]
         alpha_id = source_id + "__alpha"
         if alpha_id not in serialized:
-            source_node = node_by_name.get(source_id)
-            if not state._MTLX_USE_HOUDINI_RAMP:
-                sep_def = state._MTLX_NODE_DEFS.get("ND_separate4_color4")
-                def_outputs = sep_def["outputs"] if sep_def else [
-                    {"name": "outr", "type": "float"},
-                    {"name": "outg", "type": "float"},
-                    {"name": "outb", "type": "float"},
-                    {"name": "outa", "type": "float"},
-                ]
-                serialized[alpha_id] = {
-                    "id": alpha_id,
-                    "name": alpha_id,
-                    "node_def": sep_def["name"] if sep_def else "ND_separate4_color4",
-                    "category": "separate4",
-                    "type": "multioutput",
-                    "inputs": [{
-                        "name": "in",
-                        "type": "color4",
-                        "connection": {
-                            "node": source_id, "output": "out", "type": "color4",
-                        },
-                    }],
-                    "outputs": def_outputs,
-                }
-            elif source_node is not None and source_node.bl_idname == "ShaderNodeValToRGB":
-                elements = list(source_node.color_ramp.elements)
-                if len(elements) == 1:
-                    elements = [elements[0], elements[0]]
-                if source_node.color_ramp.interpolation == "CONSTANT":
-                    positions = _ramp_stop_positions(elements)
-                    fac = source_node.inputs["Fac"]
-                    fac_link = _first_link(fac)
-                    factor_input = {"name": "value1", "type": "float"}
-                    if fac_link is not None:
-                        factor_input["connection"] = {
-                            "node": fac_link.from_node.name,
-                            "output": _mtlx_output_name(fac_link.from_socket),
-                            "type": _mtlx_output_type(fac_link.from_socket),
-                        }
-                    elif abs(float(fac.default_value) - 0.5) <= 1e-8:
-                        factor_input["connection"] = default_uv_x_connection(
-                            source_id + "__constant_ramp_alpha")
-                    else:
-                        factor_input["value"] = repr(float(fac.default_value))
-                    prev = None
-                    first_a = repr(float(elements[0].color[3]))
-                    for idx, (elem, pos) in enumerate(zip(elements[1:], positions[1:]), 1):
-                        step_id = alpha_id if idx == len(elements) - 1 else "%s_step_%d" % (alpha_id, idx)
-                        inputs = [
-                            dict(factor_input),
-                            {"name": "value2", "type": "float", "value": repr(pos)},
-                            {"name": "in1", "type": "float", "value": repr(float(elem.color[3]))},
-                        ]
-                        if prev is None:
-                            inputs.append({"name": "in2", "type": "float", "value": first_a})
-                        else:
-                            inputs.append({"name": "in2", "type": "float", "connection": {
-                                "node": prev, "output": "out", "type": "float"}})
-                        for item in inputs:
-                            normalize_connection(item, step_id)
-                        serialized[step_id] = {
-                            "id": step_id, "name": step_id,
-                            "node_def": "ND_ifgreatereq_float",
-                            "category": "ifgreatereq", "type": "float",
-                            "inputs": inputs,
-                            "outputs": [{"name": "out", "type": "float"}],
-                        }
-                        prev = step_id
-                else:
-                    inverse_id = source_id + "__materialx_ramp_input"
-                    inputs = [
-                        {"name": "ramp", "type": "float", "connection": {
-                            "node": inverse_id, "output": "out", "type": "float"}},
-                        {"name": "num", "type": "float", "value": str(len(elements))},
-                    ]
-                    for idx, elem in enumerate(elements):
-                        inputs.append({
-                            "name": "value%d" % idx,
-                            "type": "float",
-                            "value": repr(float(elem.color[3])),
-                        })
-                    serialized[alpha_id] = {
-                        "id": alpha_id, "name": alpha_id,
-                        "node_def": "ND_huniformramp_float",
-                        "category": "huniformramp", "type": "float",
-                        "inputs": inputs,
-                        "outputs": [{"name": "out", "type": "float"}],
-                    }
-        if not state._MTLX_USE_HOUDINI_RAMP:
-            return {"node": alpha_id, "output": "outa", "type": "float"}
-        return {"node": alpha_id, "output": "out", "type": "float"}
+            sep_def = state._MTLX_NODE_DEFS.get("ND_separate4_color4")
+            def_outputs = sep_def["outputs"] if sep_def else [
+                {"name": "outr", "type": "float"},
+                {"name": "outg", "type": "float"},
+                {"name": "outb", "type": "float"},
+                {"name": "outa", "type": "float"},
+            ]
+            serialized[alpha_id] = {
+                "id": alpha_id,
+                "name": alpha_id,
+                "node_def": sep_def["name"] if sep_def else "ND_separate4_color4",
+                "category": "separate4",
+                "type": "multioutput",
+                "inputs": [{
+                    "name": "in",
+                    "type": "color4",
+                    "connection": {
+                        "node": source_id, "output": "out", "type": "color4",
+                    },
+                }],
+                "outputs": def_outputs,
+            }
+        return {"node": alpha_id, "output": "outa", "type": "float"}
 
     def resolve_texcoord_output(connection):
         """Turn virtual ShaderNodeTexCoord outputs into MaterialX geometric nodes."""
@@ -421,67 +350,6 @@ def _mtlx_graph_request(
                 connection, target_type, owner_id, item["name"])
             return
 
-    def serialize_constant_color_ramp(node):
-        elements = list(node.color_ramp.elements)
-        if len(elements) == 1:
-            elements = [elements[0], elements[0]]
-        positions = _ramp_stop_positions(elements)
-        factor = node.inputs["Fac"]
-        factor_link = _first_link(factor)
-        factor_input = {"name": "value1", "type": "float"}
-        if factor_link is not None:
-            link_type = _mtlx_output_type(factor_link.from_socket)
-            factor_input["connection"] = {
-                "node": factor_link.from_node.name,
-                "output": _mtlx_output_name(factor_link.from_socket),
-                "type": link_type,
-            }
-        elif abs(float(factor.default_value) - 0.5) <= 1e-8:
-            factor_input["connection"] = default_uv_x_connection(
-                node.name + "__constant_ramp")
-        else:
-            factor_input["value"] = repr(float(factor.default_value))
-
-        previous_node = None
-        first_color = ", ".join(
-            repr(float(value)) for value in elements[0].color[:3])
-        for index, (element, pos) in enumerate(zip(elements[1:], positions[1:]), 1):
-            node_id = (
-                node.name if index == len(elements) - 1
-                else "%s__constant_step_%d" % (node.name, index))
-            second_color = ", ".join(
-                repr(float(value)) for value in element.color[:3])
-            inputs = [
-                dict(factor_input),
-                {"name": "value2", "type": "float",
-                 "value": repr(pos)},
-                {"name": "in1", "type": "color3", "value": second_color},
-            ]
-            if previous_node is None:
-                inputs.append({
-                    "name": "in2", "type": "color3", "value": first_color,
-                })
-            else:
-                inputs.append({
-                    "name": "in2", "type": "color3",
-                    "connection": {
-                        "node": previous_node, "output": "out",
-                        "type": "color3",
-                    },
-                })
-            for item in inputs:
-                normalize_connection(item, node_id)
-            serialized[node_id] = {
-                "id": node_id,
-                "name": node_id,
-                "node_def": "ND_ifgreatereq_color3",
-                "category": "ifgreatereq",
-                "type": "color3",
-                "inputs": inputs,
-                "outputs": [{"name": "out", "type": "color3"}],
-            }
-            previous_node = node_id
-
     def visit(node):
         if node in (root_node, displacement_root) or node.name in visited:
             return
@@ -507,11 +375,6 @@ def _mtlx_graph_request(
                 }],
                 "outputs": constant_def["outputs"],
             }
-            return
-        if (node.bl_idname == "ShaderNodeValToRGB"
-                and node.color_ramp.interpolation == "CONSTANT"
-                and state._MTLX_USE_HOUDINI_RAMP):
-            serialize_constant_color_ramp(node)
             return
         if (node.bl_idname == "ShaderNodeTexImage"
                 and _first_link(node.inputs["Vector"]) is None):
@@ -624,18 +487,14 @@ def _mtlx_graph_request(
                 transform_input.pop("value", None)
                 transform_input["connection"] = default_uv_connection(node.name)
 
-        if node.get("materialx_category") in ("huniformramp", "ramp_gradient"):
-            factor_name = (
-                "ramp" if node.get("materialx_category") == "huniformramp"
-                else "x")
+        if node.get("materialx_category") == "ramp_gradient":
             factor_input = next(
-                (item for item in data["inputs"]
-                 if item["name"] == factor_name),
+                (item for item in data["inputs"] if item["name"] == "x"),
                 None)
             if (factor_input is not None
                     and not factor_input.get("connection")
                     and is_default_materialx_value(
-                        node, factor_name, factor_input)):
+                        node, "x", factor_input)):
                 factor_input.pop("value", None)
                 factor_input["connection"] = default_uv_x_connection(node.name)
 
@@ -643,133 +502,70 @@ def _mtlx_graph_request(
             fac = node.inputs["Fac"]
             fac_link = _first_link(fac)
 
-            if state._MTLX_USE_HOUDINI_RAMP:
-                # Houdini path: build hinvlinear node to map positions, then connect to huniformramp
-                inverse_id = node.name + "__materialx_ramp_input"
-                inverse_inputs = []
-                if fac_link is not None:
-                    link_type = _mtlx_output_type(fac_link.from_socket)
-                    inverse_inputs.append({
-                        "name": "ramp",
-                        "type": "float",
+            # Standard MaterialX path: ND_ramp (procedural2d node='ramp', NOT nd_ramp_gradient)
+            # Input 'texcoord' (vector2) drives the ramp.
+            if fac_link is not None:
+                link_type = _mtlx_output_type(fac_link.from_socket)
+                if link_type == "vector2":
+                    data["inputs"].append({
+                        "name": "texcoord",
+                        "type": "vector2",
                         "connection": {
                             "node": fac_link.from_node.name,
                             "output": _mtlx_output_name(fac_link.from_socket),
-                            "type": link_type,
+                            "type": "vector2",
                         },
                     })
-                elif abs(float(fac.default_value) - 0.5) > 1e-8:
-                    inverse_inputs.append({
-                        "name": "ramp",
-                        "type": "float",
-                        "value": repr(float(fac.default_value)),
-                    })
                 else:
-                    inverse_inputs.append({
-                        "name": "ramp",
-                        "type": "float",
-                        "connection": default_uv_x_connection(inverse_id),
-                    })
-                elements = list(node.color_ramp.elements)
-                if len(elements) == 1:
-                    elements = [elements[0], elements[0]]
-                positions = _ramp_stop_positions(elements)
-                inverse_inputs.append({
-                    "name": "num", "type": "float", "value": str(len(elements))
-                })
-                # hinvlinear reads key1..key9 (1-based). Unused keys are
-                # padded with 1.0, as in the reference Houdini ramp file.
-                for index in range(max(9, len(elements))):
-                    key_value = (positions[index]
-                                 if index < len(positions) else 1.0)
-                    inverse_inputs.append({
-                        "name": "key%d" % (index + 1),
-                        "type": "float",
-                        "value": repr(key_value),
-                    })
-                for item in inverse_inputs:
-                    normalize_connection(item, inverse_id)
-                serialized[inverse_id] = {
-                    "id": inverse_id,
-                    "name": inverse_id,
-                    "node_def": "ND_hinvlinear_float",
-                    "category": "hinvlinear",
-                    "type": "float",
-                    "inputs": inverse_inputs,
-                    "outputs": [{"name": "out", "type": "float"}],
-                }
-                data["inputs"].append({
-                    "name": "ramp",
-                    "type": "float",
-                    "connection": {
-                        "node": inverse_id, "output": "out", "type": "float",
-                    },
-                })
-            else:
-                # Standard MaterialX path: ND_ramp (procedural2d node='ramp', NOT nd_ramp_gradient)
-                # Input 'texcoord' (vector2) drives the ramp.
-                if fac_link is not None:
-                    link_type = _mtlx_output_type(fac_link.from_socket)
-                    if link_type == "vector2":
-                        data["inputs"].append({
-                            "name": "texcoord",
-                            "type": "vector2",
+                    comb_id = node.name + "__ramp_coord"
+                    comb_inputs = [
+                        {
+                            "name": "in1",
+                            "type": "float",
                             "connection": {
                                 "node": fac_link.from_node.name,
                                 "output": _mtlx_output_name(fac_link.from_socket),
-                                "type": "vector2",
+                                "type": link_type,
                             },
-                        })
-                    else:
-                        comb_id = node.name + "__ramp_coord"
-                        comb_inputs = [
-                            {
-                                "name": "in1",
-                                "type": "float",
-                                "connection": {
-                                    "node": fac_link.from_node.name,
-                                    "output": _mtlx_output_name(fac_link.from_socket),
-                                    "type": link_type,
-                                },
-                            },
-                            {
-                                "name": "in2",
-                                "type": "float",
-                                "value": "0.0",
-                            },
-                        ]
-                        for item in comb_inputs:
-                            normalize_connection(item, comb_id)
-                        serialized[comb_id] = {
-                            "id": comb_id,
-                            "name": comb_id,
-                            "node_def": "ND_combine2_vector2",
-                            "category": "combine2",
-                            "type": "vector2",
-                            "inputs": comb_inputs,
-                            "outputs": [{"name": "out", "type": "vector2"}],
-                        }
-                        data["inputs"].append({
-                            "name": "texcoord",
-                            "type": "vector2",
-                            "connection": {
-                                "node": comb_id,
-                                "output": "out",
-                                "type": "vector2",
-                            },
-                        })
-                elif abs(float(fac.default_value) - 0.5) > 1e-8:
+                        },
+                        {
+                            "name": "in2",
+                            "type": "float",
+                            "value": "0.0",
+                        },
+                    ]
+                    for item in comb_inputs:
+                        normalize_connection(item, comb_id)
+                    serialized[comb_id] = {
+                        "id": comb_id,
+                        "name": comb_id,
+                        "node_def": "ND_combine2_vector2",
+                        "category": "combine2",
+                        "type": "vector2",
+                        "inputs": comb_inputs,
+                        "outputs": [{"name": "out", "type": "vector2"}],
+                    }
                     data["inputs"].append({
                         "name": "texcoord",
                         "type": "vector2",
-                        "value": "%s, 0.0" % repr(float(fac.default_value)),
+                        "connection": {
+                            "node": comb_id,
+                            "output": "out",
+                            "type": "vector2",
+                        },
                     })
-                else:
-                    data["inputs"].append({
-                        "name": "texcoord",
-                        "type": "vector2",
-                        "connection": default_uv_connection(node.name),
-                    })
+            elif abs(float(fac.default_value) - 0.5) > 1e-8:
+                data["inputs"].append({
+                    "name": "texcoord",
+                    "type": "vector2",
+                    "value": "%s, 0.0" % repr(float(fac.default_value)),
+                })
+            else:
+                data["inputs"].append({
+                    "name": "texcoord",
+                    "type": "vector2",
+                    "connection": default_uv_connection(node.name),
+                })
         if (data.get("category") in ("flake2d", "flake3d")
                 and not any(item["name"] == "bitangent" for item in data["inputs"])):
             # bitangent = normal x tangent, so no bitangent stream is needed

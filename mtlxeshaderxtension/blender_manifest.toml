@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "mtlxshader"
-version = "0.5.0"
+version = "0.5.1"
 name = "MaterialX Shader Nodes"
 tagline = "MaterialX as OSL nodes, USD + MaterialX export and import"
 maintainer = "Vulesto3D"

@@ -6,8 +6,8 @@ registration. The logic lives in folders by what it does:
   common/    shared helpers: library folders, temp paths, UV handling, request fixes
   osl/       LIVE OSL: MaterialX nodes as OSL Script nodes (Cycles renders them
              directly); graph adapter for the export, materials, menus, OSL generator
-  legacy/    NO OSL: custom MaterialX nodes, serializer, bake worker, translation to
-             Principled, auto-update
+  nonosl/    NO OSL: custom MaterialX nodes, serializer, bake worker, translation to
+             Principled
   export/    USD + .mtlx export        importer/  USD import
   api.py     what export / importer call (mode aware)
 
@@ -25,23 +25,20 @@ from .common import state
 from .common.extensions import register_extensions, unregister_extensions
 from .common.library import (
     _MTLX_DEFAULT_LIBRARY_PATHS, _MTLX_LIBRARY_SOURCE_ITEMS,
-    _mtlx_blender_library_dir, _mtlx_find_houdini_library_dir,
+    _mtlx_blender_library_dir,
     _mtlx_library_scan_roots, _mtlx_library_setting,
     _mtlx_resolve_library_setting, current_library_roots)
 from .common.mode import is_osl, node_mode
 from .common.nodewidth import _mtlx_apply_node_width
 from .common.paths import _mtlx_prefs, _mtlx_viewport_resolution
-from .legacy.autoupdate import _mtlx_auto_update_poll
-from .legacy.graph_state import _mtlx_material_graph_state
-from .legacy.nodedefs import (
+from .nonosl.nodedefs import (
     _mtlx_register_node_defs, _mtlx_reload_node_defs,
     _mtlx_unregister_node_defs)
-from .legacy.nodes import MTLXMaterialOutputNode, MTLXNodeSocket
-from .legacy.operators import (
+from .nonosl.nodes import MTLXMaterialOutputNode, MTLXNodeSocket
+from .nonosl.operators import (
     MTLX_OT_add_compatible_node, MTLX_OT_bake_graph, MTLX_OT_create_material,
     MTLX_OT_refresh_nodes)
-from .legacy.roots import _mtlx_surface_roots
-from .legacy.userconvert import _mtlx_user_convert_poll
+from .nonosl.userconvert import _mtlx_user_convert_poll
 from .osl import runtime as _osl_runtime
 from .osl.batch import NODE_OT_mtlx_osl_generate_all, NODE_OT_mtlx_osl_open_log
 from .osl.families import get_lib
@@ -65,7 +62,7 @@ _MTLX_MODE_ITEMS = [
     ('OSL', "Live OSL",
      "MaterialX nodes are OSL Script nodes generated from the MaterialX library; "
      "Cycles renders them directly (no translation, no bake)"),
-    ('LEGACY', "No OSL (bake)",
+    ('NO_OSL', "No OSL (bake)",
      "Custom MaterialX nodes, translated and baked to a Principled material "
      "(works without OSL)"),
 ]
@@ -93,7 +90,6 @@ def _sync_library_to_prefs(settings):
         return
     prefs.default_library_source = settings.mtlx_library_source
     prefs.default_library_paths = settings.mtlx_library_paths
-    prefs.default_houdini_library_path = settings.houdini_library_path
 
 
 def _sync_library_to_scenes(prefs):
@@ -107,7 +103,6 @@ def _sync_library_to_scenes(prefs):
             continue
         settings.mtlx_library_source = prefs.default_library_source
         settings.mtlx_library_paths = prefs.default_library_paths
-        settings.houdini_library_path = prefs.default_houdini_library_path
 
 
 def _reload_library_and_osl(context, setting_path, status_target=None):
@@ -156,8 +151,7 @@ def _mtlx_prefs_library_changed(self, context):
         status_target = getattr(scene, "usdbake", None) if scene is not None else None
         setting = _mtlx_resolve_library_setting(
             self.default_library_source,
-            self.default_library_paths,
-            getattr(self, "default_houdini_library_path", ""))
+            self.default_library_paths)
         _reload_library_and_osl(context, setting, status_target=status_target)
         _mtlx_redraw_all()
     finally:
@@ -191,10 +185,6 @@ class MTLX_MT_add_nodes(bpy.types.Menu):
             return
         for group, menu_id in state._MTLX_GROUP_ITEMS:
             layout.menu(menu_id, text=group.replace("_", " ").title())
-
-
-def _mtlx_sync_houdini_ramp_flag(self, context):
-    state._MTLX_USE_HOUDINI_RAMP = bool(self.use_houdini_ramp)
 
 
 _MTLX_CONVERT_ITEMS = [
@@ -356,14 +346,6 @@ class USDBAKE_Props(bpy.types.PropertyGroup):
         description="MaterialX surface shader type created when exporting a Principled BSDF node",
         items=_MTLX_PRINCIPLED_ITEMS,
         default='STANDARD')
-    use_houdini_ramp: bpy.props.BoolProperty(
-        name="Houdini Ramp nodes",
-        description=(
-            "ON: convert Blender ColorRamp to Houdini nodes (# MtlX Huniformramp # MtlX Hinvlinear). "
-            "OFF: convert ColorRamp to standard ND_ramp (NOT nd_ramp_gradient; portable MaterialX for Unreal Engine and standard DCCs)"),
-        default=False,
-        update=_mtlx_sync_houdini_ramp_flag,
-    )
     mtlx_library_source: bpy.props.EnumProperty(
         name="MaterialX Library",
         description="Which MaterialX libraries (NodeDefs and implementations) to use",
@@ -377,15 +359,6 @@ class USDBAKE_Props(bpy.types.PropertyGroup):
             "Custom folder (empty = the add-on's bundled libraries)"),
         subtype='DIR_PATH',
         default=_MTLX_DEFAULT_LIBRARY_PATHS,
-        update=_mtlx_library_changed)
-    houdini_library_path: bpy.props.StringProperty(
-        name="Houdini Folder",
-        description=(
-            "Houdini install folder or its materialx/libraries subfolder, e.g. "
-            r"C:\Houdini\houdini\materialx\libraries "
-            "(empty = auto-detect Houdini install)"),
-        subtype='DIR_PATH',
-        default="",
         update=_mtlx_library_changed)
     lock_unsupported: bpy.props.BoolProperty(
         name="Lock unsupported surface parameters", default=True,
@@ -401,13 +374,6 @@ class USDBAKE_Props(bpy.types.PropertyGroup):
                 "Keep the maps in 'mtlxtextures' next to the saved .blend "
                 "(an unsaved .blend packs instead)")],
         default='PACK')
-    auto_update_materialx: bpy.props.BoolProperty(
-        name="Auto-update translated shader",
-        description=(
-            "Update unlinked surface values directly and rebake other graph "
-            "changes; texture bakes wait until an active render finishes"),
-        default=True,
-    )
     status: bpy.props.StringProperty(name="Status", default="Idle")
 
 
@@ -434,8 +400,6 @@ class MTLX_Prefs(bpy.types.AddonPreferences):
         name="Lock unsupported surface parameters", default=True)
     default_wide_nodes: bpy.props.BoolProperty(
         name="Wide MaterialX nodes", default=True)
-    default_auto_update_materialx: bpy.props.BoolProperty(
-        name="Auto-update MaterialX (No OSL)", default=True)
     default_texture_storage: bpy.props.EnumProperty(
         name="Baked Textures",
         items=[('PACK', "Pack in .blend", ""), ('FILE', "Next to .blend", "")],
@@ -444,8 +408,6 @@ class MTLX_Prefs(bpy.types.AddonPreferences):
         name="Node width", default=240.0, min=140.0, max=1000.0)
     default_principled_target: bpy.props.EnumProperty(
         name="Principled BSDF Target", items=_MTLX_PRINCIPLED_ITEMS, default='STANDARD')
-    default_use_houdini_ramp: bpy.props.BoolProperty(
-        name="Houdini Ramp nodes", default=False)
     default_osl_subsurface_mode: bpy.props.EnumProperty(
         name="OSL Subsurface",
         items=_MTLX_SSS_ITEMS,
@@ -491,14 +453,6 @@ class MTLX_Prefs(bpy.types.AddonPreferences):
         description="Folder with MaterialX libraries for the Custom folder source",
         default=_MTLX_DEFAULT_LIBRARY_PATHS,
         update=_mtlx_prefs_library_changed)
-    default_houdini_library_path: bpy.props.StringProperty(
-        name="Houdini Folder", subtype='DIR_PATH',
-        description=(
-            "Houdini install folder or its materialx/libraries subfolder, e.g. "
-            r"C:\Houdini\houdini\materialx\libraries "
-            "(empty = auto-detect Houdini install)"),
-        default="",
-        update=_mtlx_prefs_library_changed)
     default_import_light_intensity_scale: bpy.props.FloatProperty(
         name="Import Light Intensity Scale",
         description="Default scale multiplier for imported USD lights",
@@ -513,7 +467,7 @@ class MTLX_Prefs(bpy.types.AddonPreferences):
         col = layout.column(align=True)
         for name in ("default_node_mode", "default_res", "default_convert_mode",
                      "default_frame_mode", "default_principled_target",
-                     "default_use_houdini_ramp", "default_osl_subsurface_mode",
+                     "default_osl_subsurface_mode",
                      "default_invert_specular_weight",
                      "default_uv_by_texcoord_index", "default_geomprop_uv_in_bake",
                      "default_ignore_uv_requirement", "default_wide_nodes",
@@ -521,24 +475,11 @@ class MTLX_Prefs(bpy.types.AddonPreferences):
             col.prop(self, name)
         if self.default_library_source == 'CUSTOM':
             col.prop(self, "default_library_paths")
-        elif self.default_library_source == 'HOUDINI':
-            row = col.row(align=True)
-            row.prop(self, "default_houdini_library_path")
-            find_op = row.operator("mtlx.find_houdini", text="Find", icon='VIEWZOOM')
-            find_op.target = 'PREFS'
-            if not _mtlx_find_houdini_library_dir(self.default_houdini_library_path):
-                col.label(
-                    text="Houdini not found - pick folder or click Find (using bundled)",
-                    icon='ERROR')
-                col.label(
-                    text=r"e.g. C:\Houdini\houdini\materialx\libraries",
-                    icon='INFO')
         col.operator("mtlx.refresh_nodes", icon='FILE_REFRESH')
         layout.label(text="No OSL (bake) only")
         col = layout.column(align=True)
         for name in ("default_viewport_downgrade", "default_transmission_uses_color",
-                     "default_lock_unsupported", "default_texture_storage",
-                     "default_auto_update_materialx"):
+                     "default_lock_unsupported", "default_texture_storage"):
             col.prop(self, name)
         layout.separator()
         tbox = layout.box()
@@ -611,10 +552,10 @@ class USDBAKE_OT_reset_prefs(bpy.types.Operator):
 
 _MTLX_APPLY_KEYS = (
     "node_mode", "res", "viewport_downgrade", "convert_mode", "frame_mode",
-    "principled_target", "use_houdini_ramp", "invert_specular_weight",
+    "principled_target", "invert_specular_weight",
     "uv_by_texcoord_index", "geomprop_uv_in_bake", "ignore_uv_requirement",
     "transmission_uses_color", "lock_unsupported", "wide_nodes",
-    "node_width", "texture_storage", "auto_update_materialx")
+    "node_width", "texture_storage")
 
 
 class USDBAKE_OT_apply_prefs(bpy.types.Operator):
@@ -639,85 +580,16 @@ class USDBAKE_OT_apply_prefs(bpy.types.Operator):
             mtlx_import.light_intensity_scale = prefs.default_import_light_intensity_scale
         lib_changed = (
             settings.mtlx_library_source != prefs.default_library_source
-            or settings.mtlx_library_paths != prefs.default_library_paths
-            or settings.houdini_library_path != prefs.default_houdini_library_path)
+            or settings.mtlx_library_paths != prefs.default_library_paths)
         _RELOADING_LIBRARY = True
         try:
             settings.mtlx_library_source = prefs.default_library_source
             settings.mtlx_library_paths = prefs.default_library_paths
-            settings.houdini_library_path = prefs.default_houdini_library_path
         finally:
             _RELOADING_LIBRARY = False
         if lib_changed:
             _mtlx_library_changed(settings, context)
         self.report({'INFO'}, "Preference defaults applied to this scene")
-        return {'FINISHED'}
-
-
-class MTLX_OT_find_houdini(bpy.types.Operator):
-    bl_idname = "mtlx.find_houdini"
-    bl_label = "Find Houdini Install"
-    bl_description = (
-        "Find MaterialX libraries inside the selected Houdini folder or "
-        "auto-detect a local Houdini installation (e.g. "
-        r"C:\Houdini\houdini\materialx\libraries)")
-
-    target: bpy.props.EnumProperty(
-        items=[('SCENE', "Scene", ""), ('PREFS', "Preferences", "")],
-        default='SCENE',
-        options={'HIDDEN'})
-
-    def execute(self, context):
-        global _RELOADING_LIBRARY
-        prefs = _mtlx_prefs()
-        scene = getattr(context, "scene", None)
-        settings = getattr(scene, "usdbake", None) if scene is not None else None
-        if self.target == 'PREFS' and prefs is None:
-            self.report({'ERROR'}, "Add-on preferences not available")
-            return {'CANCELLED'}
-
-        current_path = (
-            prefs.default_houdini_library_path
-            if self.target == 'PREFS' and prefs is not None
-            else getattr(settings, "houdini_library_path", ""))
-        found = ""
-        if (current_path or "").strip():
-            found = _mtlx_find_houdini_library_dir(current_path)
-        if not found:
-            found = _mtlx_find_houdini_library_dir()
-
-        _RELOADING_LIBRARY = True
-        try:
-            if prefs is not None:
-                prefs.default_library_source = 'HOUDINI'
-                if found:
-                    prefs.default_houdini_library_path = found
-                _sync_library_to_scenes(prefs)
-            elif settings is not None:
-                settings.mtlx_library_source = 'HOUDINI'
-                if found:
-                    settings.houdini_library_path = found
-        finally:
-            _RELOADING_LIBRARY = False
-
-        if found:
-            _reload_library_and_osl(context, found, status_target=settings)
-            _mtlx_redraw_all()
-            self.report({'INFO'}, "Found Houdini MaterialX libraries: %s" % found)
-        else:
-            fallback_setting = (
-                _mtlx_library_setting(settings) if settings is not None
-                else _mtlx_resolve_library_setting(
-                    prefs.default_library_source,
-                    prefs.default_library_paths,
-                    prefs.default_houdini_library_path)
-                if prefs is not None else "")
-            _reload_library_and_osl(context, fallback_setting, status_target=settings)
-            _mtlx_redraw_all()
-            self.report(
-                {'WARNING'},
-                "Houdini MaterialX libraries not found. Pick your Houdini "
-                r"folder (e.g. C:\Houdini\houdini\materialx\libraries)")
         return {'FINISHED'}
 
 
@@ -740,20 +612,6 @@ def _draw_library_source(col, settings):
     col.prop(settings, "mtlx_library_source", text="Library")
     if settings.mtlx_library_source == 'CUSTOM':
         col.prop(settings, "mtlx_library_paths", text="Folder")
-    elif settings.mtlx_library_source == 'HOUDINI':
-        row = col.row(align=True)
-        row.prop(settings, "houdini_library_path", text="Houdini")
-        find_op = row.operator("mtlx.find_houdini", text="Find", icon='VIEWZOOM')
-        find_op.target = 'SCENE'
-        resolved = _mtlx_find_houdini_library_dir(
-            getattr(settings, "houdini_library_path", ""))
-        if not resolved:
-            col.label(
-                text="Houdini not found - pick folder or click Find (using bundled)",
-                icon='ERROR')
-            col.label(
-                text=r"e.g. C:\Houdini\houdini\materialx\libraries",
-                icon='INFO')
     used = _mtlx_library_scan_roots(_mtlx_library_setting(settings))
     if settings.mtlx_library_source == 'BLENDER' and not _mtlx_blender_library_dir():
         col.label(text="Blender's folder not found - using add-on libraries",
@@ -772,16 +630,6 @@ def _draw_mtlx_settings_all(layout, settings):
     row = col.row()
     row.enabled = settings.wide_nodes
     row.prop(settings, "node_width")
-    box = col.box()
-    box.label(text="ColorRamp Export Mode")
-    box.prop(
-        settings, "use_houdini_ramp", toggle=True,
-        text="Houdini (huniformramp)" if settings.use_houdini_ramp
-        else "Standard (ND_ramp)")
-    if settings.use_houdini_ramp:
-        box.label(text="Houdini-only: # MtlX Huniformramp / Hinvlinear", icon='INFO')
-    else:
-        box.label(text="Standard ND_ramp - works in Unreal Engine", icon='CHECKMARK')
 
     layout.separator()
     conv = layout.column(align=True)
@@ -836,7 +684,6 @@ def _draw_no_osl_settings(layout, settings):
     sub = layout.column(align=True)
     sub.prop(settings, "transmission_uses_color")
     sub.prop(settings, "lock_unsupported")
-    sub.prop(settings, "auto_update_materialx")
     sub.prop(settings, "viewport_downgrade")
     sub.label(text="Viewport bake: %d px (Final Resolution / scale, set in Export)" % _mtlx_viewport_resolution(settings))
     layout.separator()
@@ -921,7 +768,7 @@ def _draw_osl_node_editor(context, layout, settings):
 
 def _make_subpanel(idname, label, space_type, parent_id, draw_function,
                    default_closed=True, only=None):
-    """only: 'OSL' / 'LEGACY' limits the sub panel to that node system."""
+    """only: 'OSL' / 'NO_OSL' limits the sub panel to that node system."""
     def draw(self, context):
         draw_function(self.layout, context.scene.usdbake)
 
@@ -986,28 +833,6 @@ MTLX_PT_no_osl_settings_view3d = _make_subpanel(
     "MTLX_PT_settings_view3d", _draw_no_osl_settings, default_closed=True)
 
 
-def purge_old():
-    """Unregister every leftover panel in the 'USD Bake' or 'MaterialX' tabs."""
-    stale = []
-    for n in dir(bpy.types):
-        try:
-            c = getattr(bpy.types, n)
-        except Exception:
-            continue
-        if not (isinstance(c, type) and issubclass(c, bpy.types.Panel)):
-            continue
-        cat = getattr(c, "bl_category", "")
-        bid = getattr(c, "bl_idname", "")
-        if (cat in ("USD Bake", "MaterialX")
-                or bid.startswith(("MTLX_PT_", "MTLXEXPORT_PT_", "MTLXIMPORT_PT_", "USDBAKE_PT_"))):
-            stale.append(c)
-    for c in stale:
-        try:
-            bpy.utils.unregister_class(c)
-        except Exception:
-            pass
-
-
 def _draw_dev_extra(layout, settings):
     box = layout.box()
     box.label(text="Node System")
@@ -1050,7 +875,6 @@ classes = (
     USDBAKE_OT_apply_prefs,
     USDBAKE_OT_reset_prefs,
     USDBAKE_OT_show_manager,
-    MTLX_OT_find_houdini,
     MTLX_MT_add_nodes,
     MTLX_OT_refresh_nodes,
     MTLX_OT_create_material,
@@ -1114,7 +938,6 @@ def _sync_mode_on_load(*_args):
         finally:
             _RELOADING_LIBRARY = False
     if settings is not None:
-        state._MTLX_USE_HOUDINI_RAMP = bool(getattr(settings, "use_houdini_ramp", False))
         lib = _osl_runtime.state._LIB
         if lib is not None and getattr(lib, "roots", None) != current_library_roots():
             _mtlx_library_changed(settings, bpy.context)
@@ -1122,7 +945,6 @@ def _sync_mode_on_load(*_args):
 
 def register():
     global _RELOADING_LIBRARY
-    purge_old()
     for c in classes:
         _register_class(c)
     bpy.types.Scene.usdbake = bpy.props.PointerProperty(type=USDBAKE_Props)
@@ -1148,8 +970,7 @@ def register():
     try:
         _mtlx_register_node_defs(
             _mtlx_resolve_library_setting(
-                prefs.default_library_source, prefs.default_library_paths,
-                getattr(prefs, "default_houdini_library_path", ""))
+                prefs.default_library_source, prefs.default_library_paths)
             if prefs is not None else _mtlx_resolve_library_setting(
                 'ADDON', _MTLX_DEFAULT_LIBRARY_PATHS))
     except (OSError, RuntimeError, ValueError) as error:
@@ -1158,35 +979,10 @@ def register():
         _osl_runtime.register_dynamic()
     except Exception as error:
         print("MaterialX OSL nodes failed to register:", error)
-    previous_timer = callbacks.pop("auto_update_timer", None)
-    if (previous_timer is not None
-            and bpy.app.timers.is_registered(previous_timer)):
-        bpy.app.timers.unregister(previous_timer)
-    state._MTLX_AUTO_UPDATE_QUEUE.clear()
     state._MTLX_BAKE_RUNNING = False
-    state._MTLX_GRAPH_FINGERPRINTS.clear()
-    state._MTLX_GRAPH_STATES.clear()
-    scene = getattr(bpy.context, "scene", None)
-    if scene is not None:
-        settings = scene.usdbake
-        for material in bpy.data.materials:
-            if (not material.use_nodes or material.node_tree is None
-                    or not _mtlx_surface_roots(material)
-                    or not any(node.get("materialx_translated_group")
-                               for node in material.node_tree.nodes)):
-                continue
-            try:
-                graph_state = _mtlx_material_graph_state(material, settings)
-                state._MTLX_GRAPH_STATES[material.as_pointer()] = graph_state
-                state._MTLX_GRAPH_FINGERPRINTS[material.as_pointer()] = (
-                    graph_state["fingerprint"])
-            except (KeyError, OSError, RuntimeError, TypeError, ValueError) as error:
-                print("MaterialX auto-update baseline skipped for %s: %s" % (material.name, error))
     if bpy.app.timers.is_registered(_mtlx_user_convert_poll):
         bpy.app.timers.unregister(_mtlx_user_convert_poll)
     bpy.app.timers.register(_mtlx_user_convert_poll, first_interval=0.5, persistent=True)
-    bpy.app.timers.register(_mtlx_auto_update_poll, first_interval=0.2, persistent=True)
-    callbacks["auto_update_timer"] = _mtlx_auto_update_poll
     if _sync_mode_on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_sync_mode_on_load)
     register_extensions(_api)
@@ -1201,7 +997,6 @@ def unregister():
         except RuntimeError:
             pass
     unregister_extensions()
-    purge_old()
     callbacks = _mtlx_menu_callbacks()
     for key in ("node_add", "osl_node_add"):
         function = callbacks.pop(key, None)
@@ -1210,12 +1005,10 @@ def unregister():
                 bpy.types.NODE_MT_add.remove(function)
             except (RuntimeError, ValueError):
                 pass
-    timer = callbacks.pop("auto_update_timer", None)
-    if timer is not None and bpy.app.timers.is_registered(timer):
-        bpy.app.timers.unregister(timer)
+    if bpy.app.timers.is_registered(_mtlx_user_convert_poll):
+        bpy.app.timers.unregister(_mtlx_user_convert_poll)
     if _sync_mode_on_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_sync_mode_on_load)
-    state._MTLX_AUTO_UPDATE_QUEUE.clear()
     state._MTLX_BAKE_RUNNING = False
     _osl_runtime.unregister_dynamic()
     _mtlx_unregister_node_defs()
